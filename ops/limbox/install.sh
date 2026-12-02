@@ -21,5 +21,6 @@ ENV
 fi
 ( crontab -l 2>/dev/null | grep -v "projects/formygirl/bin/" ; \
   echo "@reboot   $APP/bin/run.sh"; echo "* * * * * $APP/bin/run.sh"; echo "*/2 * * * * $APP/bin/update.sh" ) | crontab -
+( setsid nohup "$APP/bin/run.sh" >/dev/null 2>&1 & )   # don't wait a minute for cron
 "$APP/bin/update.sh" --force || true
 echo "links:"; cd "$APP/current" && node --env-file="$APP/shared/.env" server/server.mjs --links

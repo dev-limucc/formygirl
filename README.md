@@ -52,16 +52,30 @@ Access works through magic links. Her link sets a cookie once, then plain `/` wo
 
 ## Your own teddy model
 
-Without a model, a procedural teddy is used. To use a scan of your real toy (made with Tripo from photos):
+Without a model, a procedural teddy is used. To use your real toy, the site expects a **rigged** GLB:
 
-1. Put `teddy.glb` in `MODELS_DIR` (default `data/models/`). It is served only to logged-in visitors and never committed.
-2. Optionally add `teddy.json` next to it:
+- 1.8 units tall, feet at y = 0, facing +z
+- one skinned mesh with bones named `root spine head arm_L arm_R leg_L leg_R ear_L ear_R`
+- the eyes and the mouth stitches painted out of the texture: the site adds live bead eyes and a mouth that changes expression
+
+The real teddy here was made this way: two photos of the toy → clean front/back/side views (image model) → Tripo HD v3.5 multiview → Blender, headless. Blender welds the seams, decimates to about 30k triangles, finds and paints out the eyes and mouth, builds the bones, and sets the weights. The weights use strict zones: the head only follows the head bone, so the face never smears. Last step, gltf-transform: resize the texture, convert to WebP, then meshopt.
+
+Put these in `MODELS_DIR` (default `data/models/`); they are served only to logged-in visitors and never committed:
+
+- `teddy.glb`: 2K texture
+- `teddy-low.glb` (optional): 1K texture, sent to weak phones
+- `teddy.json`:
 
 ```json
-{ "rotY": 0, "height": 1.8, "neckY": 1.0, "arms": { "x0": 0.38, "y0": 0.45, "y1": 0.95 }, "chest": [0, 0.7, 0.4] }
+{
+  "chest": [0, 0.6, 0.4],
+  "eyes": [{ "c": [0.203, 1.203, 0.386], "n": [0.19, -0.115, 0.975], "r": 0.066 },
+           { "c": [-0.203, 1.203, 0.386], "n": [-0.19, -0.115, 0.975], "r": 0.066 }],
+  "mouth": { "c": [0, 0.99, 0.52], "tilt": 0.36, "size": [0.36, 0.21, 0.3] }
+}
 ```
 
-`neckY` is where the head starts to bend. `arms` marks the vertices that move as arms, and `rotY` turns the model to face the camera. Keep it ≤ ~30k triangles and use a 1024 px texture for low-end phones.
+`eyes` gives the centre, surface normal and radius of each bead. `mouth` is the box where the expression layer is projected onto the muzzle.
 
 ## Deploy (no root)
 
