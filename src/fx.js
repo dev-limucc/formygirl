@@ -135,7 +135,7 @@ export class FX {
   emit(o) {
     const n = o.count || 1;
     for (let i = 0; i < n; i++) {
-      if (this.p.length >= this.max) this.p.shift();
+      if (this.p.length >= this.max) return; // full: drop extras instead of shuffling the pool
       const idx = Array.isArray(o.idx) ? o.idx[(Math.random() * o.idx.length) | 0] : o.idx ?? S.heart;
       const sp = (o.speed ?? 0.6) * (0.6 + Math.random() * 0.8);
       const dir = this.v3.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
@@ -144,7 +144,7 @@ export class FX {
       const pos = o.pos;
       const jit = o.jitter ?? 0.05;
       const colors = o.colors;
-      const col = colors ? new THREE.Color(colors[(Math.random() * colors.length) | 0]) : null;
+      const col = colors ? (this.tc || (this.tc = new THREE.Color())).set(colors[(Math.random() * colors.length) | 0]) : null;
       this.p.push({
         x: pos.x + (Math.random() - 0.5) * jit * 2, y: pos.y + (Math.random() - 0.5) * jit * 2, z: pos.z + (Math.random() - 0.5) * jit * 2,
         vx: dir.x * sp * sprd + (o.vx || 0), vy: dir.y * sp * sprd + up * sp + (o.vy || 0), vz: dir.z * sp * sprd + (o.vz || 0),
@@ -159,8 +159,10 @@ export class FX {
   update(dt) {
     const a = this.a;
     let k = 0;
-    const keep = [];
-    for (const q of this.p) {
+    const list = this.p;
+    if (!list.length && !this.drawn) return;
+    for (let r = 0; r < list.length; r++) {
+      const q = list[r];
       q.life += dt;
       if (q.life >= q.max) continue;
       const damp = Math.exp(-q.drag * dt);
@@ -175,12 +177,19 @@ export class FX {
       a.aAlpha[k] = Math.min(1, (1 - t) * 3);
       a.aRot[k] = q.rot;
       a.aCol[k * 3] = q.r; a.aCol[k * 3 + 1] = q.gg; a.aCol[k * 3 + 2] = q.b;
-      keep.push(q);
+      list[k] = q; // compact in place
       k++;
     }
-    this.p = keep;
+    list.length = k;
     this.geo.setDrawRange(0, k);
-    if (k) for (const at of Object.values(this.geo.attributes)) at.needsUpdate = true;
+    this.drawn = k;
+    if (k) {
+      for (const at of Object.values(this.geo.attributes)) {
+        at.clearUpdateRanges();
+        at.addUpdateRange(0, k * at.itemSize);
+        at.needsUpdate = true;
+      }
+    }
   }
 
   get busy() { return this.p.length > 0; }

@@ -244,7 +244,13 @@ function modelInfo() {
   if (!fs.existsSync(glb)) return null;
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(path.join(MODELS_DIR, 'teddy.json'), 'utf8')); } catch {}
-  return { url: `/models/teddy.glb?v=${Math.floor(fs.statSync(glb).mtimeMs).toString(36)}`, ...cfg };
+  const ver = (f) => Math.floor(fs.statSync(f).mtimeMs).toString(36);
+  const low = path.join(MODELS_DIR, 'teddy-low.glb');
+  return {
+    url: `/models/teddy.glb?v=${ver(glb)}`,
+    ...(fs.existsSync(low) ? { urlLow: `/models/teddy-low.glb?v=${ver(low)}` } : {}),
+    ...cfg,
+  };
 }
 
 // ---------- routing ----------
