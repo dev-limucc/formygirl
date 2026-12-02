@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffd3e3">
+<meta name="robots" content="noindex,nofollow">
+<title>🧸 your side</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="%CSS%">
+</head>
+<body>
+<main>
+  <header><h1>🧸 your side</h1><a class="ghost" href="/" target="_blank" rel="noopener">her page ↗</a></header>
+
+  <section class="box" id="status">
+    <div class="row"><span id="moodChip" class="chip"></span><span id="love" class="love"><i></i></span></div>
+    <dl id="facts"></dl>
+    <div class="label">set his mood (just for fun)</div>
+    <div class="seg" id="moodRemote">
+      <button data-mood="happy">😊</button><button data-mood="pouty">😗</button><button data-mood="sad">🥺</button><button data-mood="mad">😤</button>
+    </div>
+  </section>
+
+  <section class="box">
+    <div class="seg tabs" id="kinds">
+      <button data-kind="letter" class="on">💌 letter</button><button data-kind="gift">🎁 gift</button><button data-kind="secret">✨ one-time</button>
+    </div>
+    <p class="note" id="kindNote"></p>
+    <div id="giftGrid" class="grid" hidden></div>
+    <textarea id="text" rows="4" maxlength="2000" placeholder="write something sweet…"></textarea>
+    <div id="effects" class="chips" hidden>
+      <button data-effect="hearts" class="on">💗 hearts</button><button data-effect="petals">🌸 petals</button><button data-effect="stars">⭐ stars</button><button data-effect="confetti">🎉 confetti</button>
+    </div>
+    <button id="send" class="cta">send to her</button>
+  </section>
+
+  <section class="box"><h2>from her</h2><div id="fromHer" class="list"></div></section>
+  <section class="box"><h2>you sent</h2><div id="sent" class="list"></div></section>
+
+  <details class="box" id="settingsBox">
+    <summary>settings</summary>
+    <label>her name <input id="herName" maxlength="40"></label>
+    <label>your name <input id="hisName" maxlength="40"></label>
+    <label>teddy's name <input id="teddyName" maxlength="40"></label>
+    <label>language on her page
+      <select id="lang"><option value="en">English</option><option value="uz">O'zbekcha</option><option value="ru">Русский</option></select>
+    </label>
+    <div class="label">hidden timers (hours)</div>
+    <div class="timers">
+      <label>sad if she doesn't visit for <input id="sadAfterH" type="number" min="1"></label>
+      <label>mad if she doesn't visit for <input id="madAfterH" type="number" min="1"></label>
+      <label>pouty if no pets/hugs for <input id="poutyNoPetH" type="number" min="1"></label>
+      <label>mad if no pets/hugs for <input id="madNoPetH" type="number" min="1"></label>
+    </div>
+    <button id="save" class="cta small">save</button>
+    <p class="note" id="tgNote"></p>
+  </details>
+</main>
+<div id="toast"></div>
+<script type="module" src="%JS%"></script>
+</body>
+</html>

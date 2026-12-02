@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "formygirl",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--env-file=.env", "server/server.mjs"],
+      "port": 5680
+    }
+  ]
+}
