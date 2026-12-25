@@ -5,33 +5,69 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffd3e3">
 <meta name="robots" content="noindex,nofollow">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>🧸 your side</title>
+<link rel="manifest" href="/admin.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="stylesheet" href="%CSS%">
 </head>
 <body>
 <main>
   <header><h1>🧸 your side</h1><a class="ghost" href="/" target="_blank" rel="noopener">her page ↗</a></header>
 
+  <section class="box bell" id="bellBox" hidden>
+    <b id="bellHead"></b><span id="bellText"></span>
+    <button id="bellGo" class="cta small">turn on</button>
+  </section>
+
+  <section class="box" id="touchBox">
+    <div class="row"><span id="presence" class="presence">she's not here</span><span id="touchNote" class="note"></span></div>
+    <div class="touch">
+      <button data-touch="think" aria-label="thinking of you"><i>💭</i>thinking<br>of you</button>
+      <button id="hugBtn" class="hug" aria-label="hold to hug her"><span class="wave"></span><i>🤗</i><b>hold to hug</b></button>
+      <button data-touch="kiss" aria-label="kiss"><i>💋</i>send<br>a kiss</button>
+    </div>
+  </section>
+
   <section class="box" id="status">
     <div class="row"><span id="moodChip" class="chip"></span><span id="love" class="love"><i></i></span></div>
+    <div id="week" class="week"></div>
     <dl id="facts"></dl>
     <div class="label">set his mood (just for fun)</div>
     <div class="seg" id="moodRemote">
-      <button data-mood="happy">😊</button><button data-mood="pouty">😗</button><button data-mood="sad">🥺</button><button data-mood="mad">😤</button>
+      <button data-mood="happy" aria-label="happy">😊</button><button data-mood="pouty" aria-label="pouty">😗</button><button data-mood="sad" aria-label="sad">🥺</button><button data-mood="mad" aria-label="mad">😤</button>
     </div>
   </section>
 
   <section class="box">
     <div class="seg tabs" id="kinds">
-      <button data-kind="letter" class="on">💌 letter</button><button data-kind="gift">🎁 gift</button><button data-kind="secret">✨ one-time</button>
+      <button data-kind="letter"><i>💌</i>letter</button><button data-kind="voice"><i>🎙️</i>voice</button><button data-kind="gift"><i>🎁</i>gift</button><button data-kind="openwhen"><i>📬</i>open when</button><button data-kind="secret"><i>✨</i>one-time</button>
     </div>
     <p class="note" id="kindNote"></p>
+    <div id="whenBox" hidden>
+      <div class="chips" id="whenChips"></div>
+      <input id="whenText" maxlength="60" placeholder="or your own: open when…" hidden>
+    </div>
     <div id="giftGrid" class="grid" hidden></div>
+    <div id="recBox" class="rec" hidden>
+      <button id="recBtn" aria-label="record">🎙️</button>
+      <div><b id="recTime">0:00</b><span class="note" id="recHint">tap to record</span></div>
+      <button id="recPlay" class="tiny in" hidden>▶ listen</button>
+    </div>
     <textarea id="text" rows="4" maxlength="2000" placeholder="write something sweet…"></textarea>
     <div id="effects" class="chips" hidden>
       <button data-effect="hearts" class="on">💗 hearts</button><button data-effect="petals">🌸 petals</button><button data-effect="stars">⭐ stars</button><button data-effect="confetti">🎉 confetti</button>
     </div>
+    <div class="row extras">
+      <button id="photoBtn" class="soft">📷 add a photo</button>
+      <img id="photoThumb" alt="your photo" hidden>
+      <button id="photoX" class="soft" hidden>remove</button>
+      <label id="laterLabel" class="soft"><input type="checkbox" id="later"> ⏰ later</label>
+      <input id="when" type="datetime-local" aria-label="when it arrives" hidden>
+    </div>
+    <input id="file" type="file" accept="image/*" hidden>
     <button id="send" class="cta">send to her</button>
   </section>
 
@@ -46,7 +82,33 @@
     <label>language on her page
       <select id="lang"><option value="en">English</option><option value="uz">O'zbekcha</option><option value="ru">Русский</option></select>
     </label>
-    <div class="label">hidden timers (hours)</div>
+    <div class="two">
+      <label>together since <input id="sinceDate" type="date"></label>
+      <label>next time you meet <input id="meetDate" type="date"></label>
+    </div>
+
+    <h3>notifications on her phone</h3>
+    <p class="note" id="herPush"></p>
+    <label class="check"><input type="checkbox" id="missOn"> teddy softly calls her when she's away (at most 3 times)</label>
+    <div class="timers">
+      <label>first call after (hours) <input id="missAfterH" type="number" min="1"></label>
+      <label>good morning at <input id="morningAt" type="time"></label>
+      <label>good night at <input id="nightAt" type="time"></label>
+      <label>quiet from <input id="quietFrom" type="time"></label>
+      <label>quiet until <input id="quietTo" type="time"></label>
+    </div>
+    <p class="note">empty good morning / good night = off. in quiet hours letters still arrive, but without a sound. times are on her clock (<span id="tz"></span>).</p>
+
+    <h3>notifications on your phone</h3>
+    <p class="note">messages, photos and voice notes always come through.</p>
+    <label class="check"><input type="checkbox" id="hisHugs"> she hugs him for long, hugs you back, or cheers him up</label>
+    <label class="check"><input type="checkbox" id="hisOpened"> she opened something you sent</label>
+    <label class="check"><input type="checkbox" id="hisCheckin"> how her heart is today</label>
+    <label class="check"><input type="checkbox" id="hisVisits"> she's back after a long time</label>
+    <div class="row"><button id="pushTest" class="soft">send me a test</button><button id="pushOff" class="soft">turn off on this device</button></div>
+    <p class="note" id="tgNote"></p>
+
+    <h3>hidden timers (hours)</h3>
     <div class="timers">
       <label>sad if she doesn't visit for <input id="sadAfterH" type="number" min="1"></label>
       <label>mad if she doesn't visit for <input id="madAfterH" type="number" min="1"></label>
@@ -54,10 +116,9 @@
       <label>mad if no pets/hugs for <input id="madNoPetH" type="number" min="1"></label>
     </div>
     <button id="save" class="cta small">save</button>
-    <p class="note" id="tgNote"></p>
   </details>
 </main>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <script type="module" src="%JS%"></script>
 </body>
 </html>

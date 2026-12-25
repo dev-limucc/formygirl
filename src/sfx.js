@@ -11,6 +11,7 @@ export function unlock() {
   master.gain.value = muted ? 0 : 0.55;
   master.connect(ctx.destination);
 }
+export const audio = () => { unlock(); return ctx; };
 export const isMuted = () => muted;
 export function setMuted(m) {
   muted = m;
@@ -46,6 +47,35 @@ function noise({ t = 0.3, vol = 0.2, f = 800, delay = 0 }) {
 }
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+// Brahms' lullaby on a tiny music box. [note, beats]
+const LULLABY = 'E4 .5,E4 .5,G4 1.5,E4 .5,E4 1,G4 2,E4 .5,G4 .5,C5 1,B4 1.5,A4 .5,A4 1,G4 1,D4 .5,E4 .5,F4 1,D4 1,D4 .5,E4 .5,F4 2,D4 .5,F4 .5,B4 .5,A4 .5,G4 1,B4 1,C5 2,C4 .5,C4 .5,C5 2,A4 .5,F4 .5,G4 2,E4 .5,C4 .5,F4 1,G4 1,A4 1,G4 2,C4 .5,C4 .5,C5 2,A4 .5,F4 .5,G4 2,E4 .5,C4 .5,F4 1,E4 1,D4 1,C4 3';
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+let box = null;
+export const lullabyOn = () => !!box;
+export function stopLullaby() { if (!box) return; clearTimeout(box.timer); box.out.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.4); box = null; }
+export function playLullaby(times = 2, onEnd) {
+  stopLullaby();
+  unlock();
+  if (!ctx) return;
+  const out = ctx.createGain(); out.gain.value = 1; out.connect(master);
+  const beat = 0.62;
+  let at = ctx.currentTime + 0.15;
+  const start = at;
+  for (let k = 0; k < times; k++) for (const step of LULLABY.split(',')) {
+    const [n, b] = step.split(' ');
+    const f = 440 * 2 ** ((SEMI[n[0]] + (n[1] - 4) * 12 - 9 + 12) / 12);
+    // a plucked tine: the note, and a glassy overtone that dies fast
+    for (const [mul, vol, len] of [[1, 0.13, 1.9], [4.02, 0.028, 0.5]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f * mul;
+      g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      o.connect(g); g.connect(out); o.start(at); o.stop(at + len + 0.05);
+    }
+    at += b * beat;
+  }
+  box = { out, timer: setTimeout(() => { box = null; onEnd?.(); }, (at - start + 1) * 1000) };
+}
+
 export const sfx = {
   pop: () => tone({ f0: rnd(700, 900), f1: 260, t: 0.09, vol: 0.25 }),
   squeak: () => { tone({ f0: rnd(900, 1100), f1: rnd(1500, 1800), t: 0.12, type: 'triangle', vol: 0.18, vib: 40 }); tone({ f0: 1600, f1: 900, t: 0.14, type: 'triangle', vol: 0.12, delay: 0.1, vib: 30 }); },
@@ -62,5 +92,9 @@ export const sfx = {
   send: () => { tone({ f0: 500, f1: 1400, t: 0.3, vol: 0.12 }); tone({ f0: 1800, t: 0.2, vol: 0.05, delay: 0.25 }); },
   drop: () => { tone({ f0: 900, f1: 300, t: 0.25, vol: 0.12, type: 'triangle' }); tone({ f0: 200, f1: 120, t: 0.12, vol: 0.2, delay: 0.25 }); },
   boom: () => { noise({ t: 0.7, vol: 0.35, f: 500 }); tone({ f0: 120, f1: 40, t: 0.6, vol: 0.4 }); [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone({ f0: f, t: 0.5, vol: 0.06, delay: 0.15 + i * 0.07 })); },
+  kiss: () => { noise({ t: 0.07, vol: 0.25, f: 3200 }); tone({ f0: 700, f1: 1900, t: 0.09, vol: 0.14, delay: 0.03 }); [1319, 1760].forEach((f, i) => tone({ f0: f, t: 0.3, vol: 0.05, delay: 0.16 + i * 0.08 })); },
+  yawn: () => { tone({ f0: 300, f1: 420, t: 0.45, type: 'triangle', vol: 0.06, attack: 0.15 }); tone({ f0: 420, f1: 210, t: 0.7, type: 'triangle', vol: 0.06, attack: 0.05, delay: 0.42 }); },
+  dress: () => { noise({ t: 0.16, vol: 0.12, f: 2400 }); tone({ f0: 880, f1: 1320, t: 0.14, vol: 0.09, delay: 0.08 }); },
+  hello: () => { [784, 1175].forEach((f, i) => tone({ f0: f, t: 0.3, vol: 0.07, delay: i * 0.1 })); },
   forgive: () => { [392, 494, 587, 784, 988].forEach((f, i) => tone({ f0: f, t: 0.5, vol: 0.08, delay: i * 0.09 })); },
 };
