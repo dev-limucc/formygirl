@@ -3,10 +3,12 @@ import { U, buildProceduralBear, loadModelBear, buildColliders, applyCfg, buildC
 import { Face } from './face.js';
 import { Rig } from './rig.js';
 import { FX, S } from './fx.js';
-import { sfx, unlock } from './sfx.js';
+import { sfx, unlock, playLullaby, stopLullaby, lullabyOn } from './sfx.js';
 import { setLang, pick, GIFT_EMOJI } from './i18n.js';
 import { get, post } from './api.js';
 import { initUI } from './ui.js';
+import { Wardrobe } from './wear.js';
+import { tz } from './push.js';
 
 const $ = (s) => document.querySelector(s);
 const lerp = THREE.MathUtils.lerp;
@@ -31,7 +33,8 @@ renderer.setClearColor(0x000000, 0);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
 
-scene.add(new THREE.HemisphereLight('#fff6fa', '#f2a7c3', 2.3));
+const hemi = new THREE.HemisphereLight('#fff6fa', '#f2a7c3', 2.3);
+scene.add(hemi);
 const key = new THREE.DirectionalLight('#fff0e4', 2.1);
 key.position.set(1.6, 3.2, 4);
 scene.add(key);
@@ -53,13 +56,38 @@ turntable.add(giftShelf);
 
 const fx = new FX(scene, { max: LOW ? 200 : 320, atlasSize: LOW ? 256 : 512 });
 
-let bear = null; // { mesh, root, cfg, rig?, face?, colliders? }
+let bear = null; // { mesh, root, cfg, anchors, rig?, face?, colliders?, wear }
+let outfit = {};
 function setBear(b) {
   if (bear) bearBody.remove(bear.root);
   bear = b;
   applyCfg(b.cfg);
   bearBody.add(b.root);
+  b.wear = new Wardrobe(b);
+  b.wear.set(outfit);
 }
+
+// ---------------- time of day (her clock) ----------------
+const LIGHT = { //      sky        ground     power  key        power  side       power
+  morning: ['#fff3ea', '#f5b3b9', 2.25, '#ffe3bf', 2.1, '#ffd3ea', 0.7],
+  day: ['#fff6fa', '#f2a7c3', 2.3, '#fff0e4', 2.1, '#ffd3ea', 0.7],
+  evening: ['#ffe9dc', '#e99ab8', 2.1, '#ffc79a', 2.2, '#e9a6ff', 0.9],
+  night: ['#d9ccff', '#7d5a9c', 1.75, '#ffdcc0', 1.55, '#8ea2ff', 1.1],
+};
+const partOf = (h) => (h >= 5 && h < 9 ? 'morning' : h >= 9 && h < 17 ? 'day' : h >= 17 && h < 21 ? 'evening' : 'night');
+let part = '', forcedPart = null;
+function daylight() {
+  const p = forcedPart || partOf(new Date().getHours());
+  if (p === part) return;
+  part = p;
+  document.body.dataset.time = p;
+  const [a, b, i, k, ki, f, fi] = LIGHT[p];
+  hemi.color.set(a); hemi.groundColor.set(b); hemi.intensity = i;
+  key.color.set(k); key.intensity = ki; fillL.color.set(f); fillL.intensity = fi;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', { morning: '#ffe6d9', day: '#ffd3e3', evening: '#ffc9b8', night: '#2b2350' }[p]);
+}
+daylight();
+setInterval(daylight, 60000);
 
 // ---------------- camera fit ----------------
 let baseDist = 6, W = 1, Hh = 1;
@@ -92,20 +120,23 @@ const chest = () => bearPoint(bear.cfg.chest);
 
 // ---------------- speech bubble ----------------
 const bubble = $('#bubble');
-let bubbleUntil = 0, bubbleX = -1, bubbleY = -1;
+let bubbleUntil = 0, bubbleX = -1, bubbleY = -1, bubbleTop = 0;
 function say(text, ms = 2600) {
   if (!text) return;
   bubble.textContent = text;
   bubble.classList.remove('show');
-  void bubble.offsetWidth;
+  const pills = $('#pills');
+  bubbleTop = Math.max(64, pills.offsetTop + pills.offsetHeight + 6) + bubble.offsetHeight; // never over the title and the pills
   bubble.classList.add('show');
   bubbleUntil = now() + ms;
 }
 function placeBubble() {
   if (!bubbleUntil) return;
   if (now() > bubbleUntil) { bubble.classList.remove('show'); bubbleUntil = 0; return; }
-  const s = toScreen(headTop());
-  const x = Math.round(s.x), y = Math.round(Math.max(70, s.y - 12));
+  const top = headTop();
+  top.y += bear.wear.tall;
+  const s = toScreen(top);
+  const x = Math.round(s.x), y = Math.round(Math.max(bubbleTop, s.y - 12));
   if (x !== bubbleX || y !== bubbleY) { bubbleX = x; bubbleY = y; bubble.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
 }
 
@@ -136,7 +167,7 @@ addEventListener('pagehide', () => {
   const p = M.pending;
   if (p.pets || p.hugs || p.tickles || p.pokes) navigator.sendBeacon?.('/api/interact', new Blob([JSON.stringify(p)], { type: 'application/json' }));
 });
-function setMood(kind, need = 0) { M.kind = kind; M.need = need; document.body.dataset.mood = kind; }
+function setMood(kind, need = 0) { M.kind = kind; M.need = need; document.body.dataset.mood = kind; if (kind !== 'happy') A.sleeping = false; }
 function forgive() {
   setMood('happy');
   sfx.forgive();
@@ -160,8 +191,37 @@ const A = {
   petting: false, petStart: 0, petAcc: 0, petCounted: false, petSaid: false, purrAt: 0,
   look: new THREE.Vector2(), lookUntil: 0,
   nextIdle: now() + 6000, moodFxAt: 0, madSayAt: 0, faceAt: 0,
+  sleeping: false, sleep: 0, zzzAt: 0, yawnUntil: 0, sleepCheck: 0, // he dozes off at night
+  hisHug: false, hisHugUntil: 0, together: false, // hugs that come from far away
+  talk: -1, talkShown: 0, talkAt: 0, // loudness of a voice note he is "saying"
+  lift: 0, liftT: 0, sheet: 0, // a low sheet is open: he moves into the space above it
 };
 let lastTouch = now();
+const live = { here: false, hugSent: 0 }; // is he looking at his page right now?
+
+function wake(quiet) {
+  lastTouch = now();
+  if (!A.sleeping) return;
+  A.sleeping = false;
+  if (lullabyOn()) stopLullaby();
+  if (quiet) return;
+  A.yawnUntil = now() + 900; A.earWiggle = 0.6;
+  sfx.yawn();
+  setTimeout(() => say(pick('wake'), 2200), 500);
+}
+function fallAsleep() {
+  if (A.sleeping || M.kind !== 'happy') return;
+  A.yawnUntil = now() + 1100; sfx.yawn();
+  A.zzzAt = now() + 2600;
+  setTimeout(() => { if (M.kind === 'happy') A.sleeping = true; }, 1000);
+}
+// both sides feel it: his page beats while she hugs, and the other way round
+function tellHug(on) {
+  if (on && (!live.here || now() - live.hugSent < 3000)) return;
+  if (!on && !live.hugSent) return;
+  live.hugSent = on ? now() : 0;
+  post('/api/hugging', { on }).catch(() => {});
+}
 
 function hop(power = 1) { A.hopV = Math.max(A.hopV, 1.6 * power); A.squashV -= 3 * power; A.kickUntil = now() + 500 * power; }
 function squish(power = 1) { A.squashV += 5 * power; }
@@ -197,6 +257,7 @@ const taps = [];
 
 canvas.addEventListener('pointerdown', (e) => {
   unlock();
+  if (A.sleeping) wake();
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   const hit = hitBear(e.clientX, e.clientY);
   const p = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: now(), hit, mode: hit ? 'press' : 'rotate', moved: 0, lastRay: 0 };
@@ -336,10 +397,12 @@ function startHug(p) {
   sfx.hugStart();
   vibrate(25);
   bubble.classList.remove('show');
+  tellHug(true);
 }
 function endHug(completed) {
   if (!A.hugging) return;
   A.hugging = false;
+  tellHug(false);
   const dur = now() - A.hugStart;
   if (completed && dur > 700) {
     count('hugs');
@@ -349,14 +412,25 @@ function endHug(completed) {
     hop(0.7); laugh(900);
     burst(chest(), dur > 4000 ? (LOW ? 18 : 30) : (LOW ? 12 : 18), [S.heart, S.heartHot, S.sparkle], { speed: 1.6 });
     givePoints(pts);
-    if (M.kind === 'happy') setTimeout(() => say(pick('hug')), 200);
+    if (M.kind === 'happy' && !A.together) setTimeout(() => say(pick('hug')), 200);
     flush();
+    dispatchEvent(new Event('fg:hugged'));
   }
 }
 
 // ---------------- idle & mood behaviours ----------------
 function idle(t) {
-  if (t < A.nextIdle || A.hugging || A.petting || pointers.size) return;
+  // late at night and nobody is playing: he falls asleep
+  if (t > A.sleepCheck) {
+    A.sleepCheck = t + 1000;
+    const h = new Date().getHours();
+    if (part === 'night' && (forcedPart || h >= 23 || h < 5) && t - lastTouch > 28000 && !A.hisHug && A.talk < 0 && !document.querySelector('.sheet.on, #card.on')) fallAsleep();
+  }
+  if (A.sleeping && t > A.zzzAt) {
+    A.zzzAt = t + rnd(1300, 1900);
+    fx.emit({ pos: tmpV.copy(headTop()).add(SIDE), count: 1, idx: S.zzz, speed: 0.05, up: 1, gravity: 0.16, vx: 0.1, size: 0.16, life: 2.6, spin: 0.3, rot0: 0.2, grow: 1.2, jitter: 0.02 });
+  }
+  if (t < A.nextIdle || A.sleeping || A.hugging || A.hisHug || A.talk >= 0 || A.petting || pointers.size) return;
   A.nextIdle = t + rnd(6000, 11000);
   if (M.kind !== 'happy') return;
   const r = Math.random();
@@ -368,7 +442,7 @@ function idle(t) {
   else { A.headT.z = rnd(-0.18, 0.18); setTimeout(() => { if (!A.petting) A.headT.z = 0; }, 1400); }
 }
 
-const UP32 = new THREE.Vector3(0, 0.32, 0), UP26 = new THREE.Vector3(0, 0.26, 0), tmpV = new THREE.Vector3();
+const SIDE = new THREE.Vector3(0.34, -0.12, 0.25), UP32 = new THREE.Vector3(0, 0.32, 0), UP26 = new THREE.Vector3(0, 0.26, 0), tmpV = new THREE.Vector3();
 function moodFx(t) {
   const k = M.kind;
   if (k === 'happy' || t < A.moodFxAt) return;
@@ -390,20 +464,27 @@ function moodFx(t) {
 }
 
 // face: which mouth / eyes right now
-const faceS = { squint: 0, wide: 0, brows: '', droop: false };
+const faceS = { squint: 0, wide: 0, brows: '', droop: false, sleep: false };
 function faceState(t) {
   let mouth = 'smile';
-  faceS.squint = 0; faceS.wide = 0; faceS.brows = ''; faceS.droop = false;
+  faceS.squint = 0; faceS.wide = 0; faceS.brows = ''; faceS.droop = false; faceS.sleep = false;
   const sulky = M.kind !== 'happy' && !(M.kind === 'mad' && M.need <= 3);
   if (M.kind === 'sad') { mouth = 'frown'; faceS.brows = 'sad'; faceS.droop = true; }
   else if (M.kind === 'mad') { mouth = M.need <= 3 ? 'pout' : 'hmph'; faceS.brows = 'mad'; }
   else if (M.kind === 'pouty') { mouth = 'pout'; faceS.brows = 'sad'; }
   if (A.petting) { mouth = sulky ? 'pout' : 'cat'; faceS.squint = 1; faceS.brows = sulky ? faceS.brows : ''; }
-  if (A.hugging) { mouth = 'happy'; faceS.squint = 1; faceS.brows = ''; }
+  if (A.hugging || A.hisHug) { mouth = 'happy'; faceS.squint = 1; faceS.brows = ''; }
   if (t < A.laughUntil) { mouth = 'laugh'; faceS.squint = 1; faceS.brows = ''; }
   if (t < A.waveUntil && mouth === 'smile') mouth = 'happy';
   if (t < A.ohUntil && mouth === 'smile') mouth = 'o';
   if (t < A.wideUntil) { mouth = 'o'; faceS.wide = 1; faceS.squint = 0; }
+  if (A.sleeping) { mouth = 'sleep'; faceS.squint = 1; faceS.sleep = true; faceS.brows = ''; }
+  if (t < A.yawnUntil) { mouth = 'yawn'; faceS.squint = 1; faceS.sleep = true; }
+  if (A.talk >= 0) {
+    // his voice comes out of teddy: louder = wider. Redrawn at most 16 times a second.
+    if (t - A.talkAt > 60) { A.talkAt = t; A.talkShown = A.talk < 0.07 ? 0 : A.talk < 0.22 ? 1 : A.talk < 0.45 ? 2 : 3; }
+    mouth = A.talkShown ? `talk${A.talkShown}` : 'smile'; faceS.squint = 0;
+  }
   return mouth;
 }
 
@@ -417,7 +498,7 @@ function frame() {
 function tick(t) {
   const rawDt = (t - last) / 1000;
   // weak phones: when nothing is happening, 30 fps is plenty and saves battery
-  if (LOW && !pointers.size && !fx.busy && !A.hugging && t - lastTouch > 3000 && A.hopY === 0) {
+  if (LOW && !pointers.size && !fx.busy && !A.hugging && !A.hisHug && A.talk < 0 && t - lastTouch > 3000 && A.hopY === 0) {
     skip = !skip;
     if (skip) return;
   }
@@ -456,25 +537,37 @@ function tick(t) {
   // tickling with two fingers keeps him giggling
   if (t > A.tickleNext) for (const q of pointers.values()) if (q.mode === 'tickle') { tickle(chest()); break; }
 
+  if (A.hisHug && A.hisHugUntil && t > A.hisHugUntil) A.hisHug = false;
+  if (A.hugging && live.here) tellHug(true); // renews itself every 3 s
+  const held = A.hugging || A.hisHug;
+  A.sleep = lerp(A.sleep, A.sleeping ? 1 : 0, 1 - Math.exp(-1.6 * dt));
+  bear.wear.sleep(A.sleeping);
+  bear.wear.update(t);
+
   // head
   const H = A.headT;
-  if (!A.petting && !A.hugging) {
+  if (!A.petting && !held) {
     let px = 0, py = 0, pz = 0;
     if (t < A.lookUntil) { py = A.look.x * 0.35; px = -A.look.y * 0.15; }
     if (t < A.waveUntil) { pz = -0.13; px = -0.04; py *= 0.3; } // tilts towards the waving hand, looks at her
     if (M.kind === 'sad') { px = 0.32; pz = Math.sin(t / 1400) * 0.06; }
     else if (M.kind === 'pouty') { py = 0.35; pz = 0.12; px = 0.05; }
     else if (M.kind === 'mad') { px = -0.12; pz = Math.sin(t / 220) * 0.03; }
+    if (A.sleeping) { px = 0.2 + Math.sin(t / 1500) * 0.04; py = 0; pz = 0.16; }
+    else if (t < A.yawnUntil) { px = -0.16; py = 0; pz = 0; }
+    else if (A.talk >= 0) { px = -0.02 + Math.sin(t / 310) * 0.03 - A.talk * 0.06; py = Math.sin(t / 900) * 0.1; pz = Math.sin(t / 640) * 0.06; }
     H.x = lerp(H.x, px, 1 - Math.exp(-4 * dt));
     H.y = lerp(H.y, py, 1 - Math.exp(-4 * dt));
     H.z = lerp(H.z, pz, 1 - Math.exp(-3 * dt));
   }
-  if (A.hugging) H.set(0.1, 0, 0.18);
+  if (held) H.set(0.1, 0, 0.18);
   A.head.lerp(H, 1 - Math.exp(-8 * dt));
 
   // arms
   const waving = t < A.waveUntil;
-  if (A.hugging) { A.armLT.set(0.3, 1.2); A.armRT.set(0.3, 1.2); }
+  if (held) { A.armLT.set(0.3, 1.2); A.armRT.set(0.3, 1.2); }
+  else if (A.sleeping) { A.armLT.set(-0.06, 0.1); A.armRT.set(-0.06, 0.1); }
+  else if (A.talk >= 0) { const g = Math.sin(t / 420) * 0.12 + A.talk * 0.25; A.armLT.set(0.18 + g, 0.4); A.armRT.set(0.18 - g * 0.4 + A.talk * 0.15, 0.4); }
   else if (t < A.armsUntil) { const w = Math.sin(t / 110) * 0.12; A.armLT.set(1.3 + w, 0.35); A.armRT.set(1.3 - w, 0.35); }
   else if (M.kind === 'mad' || M.kind === 'pouty') { A.armLT.set(-0.3, 0.85); A.armRT.set(-0.3, 0.85); } // arms folded-ish
   else if (M.kind === 'sad') { A.armLT.set(-0.08, 0.05); A.armRT.set(-0.08, 0.05); }
@@ -496,7 +589,7 @@ function tick(t) {
     // ears: a happy flop when petted/poked, droop when sad, perk when surprised
     A.earWiggle *= Math.exp(-2.5 * dt);
     const flop = Math.sin(t / 55) * 0.35 * A.earWiggle;
-    const base = M.kind === 'sad' ? 0.35 : t < A.wideUntil ? -0.2 : 0;
+    const base = M.kind === 'sad' ? 0.35 : t < A.wideUntil || A.earPerk ? -0.2 : A.sleep * 0.2;
     R.ear(1, base + flop, 0); R.ear(-1, base - flop, 0);
     // little happy kicks while hopping
     const kick = t < A.kickUntil ? Math.max(0, Math.sin(t / 70)) * 0.35 : 0;
@@ -507,11 +600,12 @@ function tick(t) {
     }
   } else {
     U.uHead.value.copy(A.head);
+    bear.pivot.rotation.set(A.head.x, A.head.y, A.head.z);
     U.uArmL.value.copy(A.armL);
     U.uArmR.value.copy(A.armR);
     let eT = A.eyeT;
     if (!A.petting && !A.hugging && t > A.wiggleUntil) eT = M.kind === 'sad' ? 0.55 : M.kind === 'mad' ? 0.6 : 1;
-    if (A.hugging) eT = 0.12;
+    if (held || A.sleeping) eT = 0.12;
     if (t < A.wideUntil) eT = 1.35;
     if (t > A.blinkAt) { if (t > A.blinkAt + 130) A.blinkAt = t + rnd(2500, 5500); else eT = 0.08; }
     A.eye = lerp(A.eye, eT, 1 - Math.exp(-22 * dt));
@@ -525,13 +619,13 @@ function tick(t) {
   U.uWiggle.value = A.wiggle;
 
   // hug: squeeze, glow, hearts, heartbeat, camera comes closer
-  A.hug = lerp(A.hug, A.hugging ? 1 : 0, 1 - Math.exp(-(A.hugging ? 4 : 6) * dt));
-  U.uGlow.value = A.hug;
-  if (A.hugging) {
+  A.hug = lerp(A.hug, A.hugging ? 1 : A.hisHug ? 0.7 : 0, 1 - Math.exp(-(held ? 4 : 6) * dt));
+  U.uGlow.value = A.hug * (A.together ? 1.5 : 1);
+  if (held) {
     if (t > A.hugBeat) { A.hugBeat = t + 900; sfx.heartbeat(); vibrate(15); squish(0.35); }
     A.hugHeart -= dt;
     if (A.hugHeart <= 0) {
-      A.hugHeart = LOW ? 0.25 : 0.15;
+      A.hugHeart = (LOW ? 0.25 : 0.15) * (A.together ? 0.5 : 1);
       fx.emit({ pos: chest(), count: 1, idx: [S.heart, S.heartHot, S.heart], speed: 0.6, up: 1.2, gravity: 0.35, size: 0.15, life: 1.6, sway: 0.3, vz: 0.3 });
     }
   }
@@ -542,16 +636,26 @@ function tick(t) {
   A.hopV -= 9.8 * dt;
   A.hopY = Math.max(0, A.hopY + A.hopV * dt);
   if (A.hopY === 0 && A.hopV < 0) { if (A.hopV < -1) squish(-A.hopV * 0.12); A.hopV = 0; }
-  const br = Math.sin(t / (M.kind === 'sad' ? 900 : 520)) * (M.kind === 'mad' ? 0.02 : 0.012);
+  const br = Math.sin(t / (A.sleeping ? 1150 : M.kind === 'sad' ? 900 : 520)) * (A.sleeping ? 0.022 : M.kind === 'mad' ? 0.02 : 0.012);
   const sq = A.squash * 0.06 + A.hug * 0.05;
   bearBody.scale.set(1 + sq - br * 0.5, 1 - sq + br, 1 + sq - br * 0.5);
   bearBody.position.y = 0.05 + A.hopY;
   bearBody.position.x = M.kind === 'mad' ? Math.sin(t / 60) * 0.004 : 0;
 
   // camera
-  const dist = baseDist * (1 - 0.3 * A.hug);
-  camera.position.set(0, 1.25 + 0.1 * A.hug, dist);
-  camera.lookAt(0, 0.84 + 0.08 * A.hug, 0);
+  A.lift = lerp(A.lift, A.liftT, 1 - Math.exp(-6 * dt));
+  const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), hat = bear.wear.tall;
+  let dist = Math.max(baseDist, (1.06 + hat) / tf), mid = 0.84;
+  if (A.lift > 0.001) {
+    // fit cushion-to-hat between the pills and the sheet
+    const free = Math.max(160, Hh - A.sheet - 150), size = 2.05 + hat;
+    const d = Math.max(baseDist, (size * Hh) / (free * 2 * tf));
+    const m = (1.72 + hat) / 2 - ((Hh / 2 - (140 + free / 2)) * 2 * tf * d) / Hh;
+    dist = lerp(dist, d, A.lift); mid = lerp(mid, m, A.lift);
+  }
+  dist *= 1 - 0.3 * A.hug;
+  camera.position.set(0, mid + 0.41 + 0.02 * A.hug, dist);
+  camera.lookAt(0, mid + 0.08 * A.hug, 0);
 
   idle(t);
   moodFx(t);
@@ -592,6 +696,61 @@ const teddy = {
     vibrate([15, 30, 15]);
   },
   happy() { hop(0.6); laugh(800); burst(chest(), 10); },
+  wake,
+  wave: () => wave(2),
+  mood: () => M.kind,
+  setMood(kind, need) {
+    if (kind === M.kind) return;
+    if (kind === 'happy') return forgive();
+    setMood(kind, need);
+    say(pick(kind), 3200);
+    if (kind === 'sad') sfx.sad(); else sfx.hmph();
+  },
+  // ---- from him, live ----
+  here(on) { live.here = on; if (on && A.hugging) tellHug(true); },
+  // he holds the hug button on his page
+  heldHug(on, ms = 0) {
+    if (on) { wake(true); if (!A.hisHug) { sfx.hugStart(); vibrate(25); A.hugBeat = now() + 500; } A.hisHug = true; A.hisHugUntil = ms ? now() + ms : 0; return; }
+    if (!A.hisHug) return;
+    A.hisHug = false;
+    hop(0.6); burst(chest(), LOW ? 10 : 16, [S.heart, S.heartHot, S.sparkle]);
+  },
+  together(on) {
+    A.together = on;
+    if (!on) return;
+    say(pick('together'), 3600);
+    sfx.love(); vibrate([30, 60, 30, 60, 30]);
+    this.rain('hearts', 3);
+  },
+  kissed() {
+    wake(true);
+    sfx.kiss(); vibrate([12, 40, 12]);
+    A.earWiggle = 1; laugh(1400); hop(0.5);
+    burst(bearPoint([0, bear.cfg.neck[1] + 0.35, 0.6]), LOW ? 10 : 18, [S.heartHot, S.heart, S.sparkle], { speed: 1.1 });
+  },
+  // ---- voice notes ----
+  talk(level) { if (A.talk < 0) wake(true); A.talk = level; lastTouch = now(); if (level > 0.5 && Math.random() < 0.05) fx.emit({ pos: headTop(), count: 1, idx: [S.note, S.heart], speed: 0.4, up: 1, gravity: 0.3, size: 0.14, life: 1.4 }); },
+  quiet() { A.talk = -1; },
+  listen(on) { A.earPerk = on ? 1 : 0; if (on) { wake(true); A.headT.z = 0.14; } },
+  // ---- dressing up ----
+  dress(o, fun) {
+    outfit = o;
+    bear.wear.set(o);
+    if (!fun) return;
+    wake(true); squish(0.8); hop(0.4); sfx.dress();
+    fx.emit({ pos: headTop(), count: LOW ? 6 : 10, idx: [S.sparkle, S.twinkle, S.star], speed: 1.2, size: 0.13, life: 0.9 });
+  },
+  lift(px) { A.liftT = px ? 1 : 0; if (px) { A.sheet = px; A.rotVel = 0; } },
+  // ---- bedtime ----
+  isNight: () => part === 'night',
+  lullaby() {
+    if (lullabyOn()) { stopLullaby(); return false; }
+    if (M.kind !== 'happy') return false;
+    playLullaby(2);
+    say(pick('lullaby'), 2400);
+    setTimeout(fallAsleep, 2600);
+    return true;
+  },
   rain(effect = 'hearts', seconds = 3.5) {
     const idx = { hearts: [S.heart, S.heartHot], petals: [S.petal, S.flower], stars: [S.star, S.sparkle, S.twinkle], confetti: [S.confetti] }[effect] || [S.heart];
     const colors = effect === 'confetti' ? ['#ff6fa8', '#ffd25e', '#7fd6ff', '#b58cff', '#7ee0b0', '#ff9a6b'] : null;
@@ -624,6 +783,7 @@ const teddy = {
 // gifts sit around the cushion
 const giftSlots = [[-0.72, 0.62], [0.72, 0.62], [-0.88, 0.1], [0.88, 0.1], [-0.5, 0.86], [0.5, 0.86], [-0.7, -0.45], [0.7, -0.45]];
 function addGiftSprite(g, fresh) {
+  if (g.startsWith('wear-')) return; // clothes live in the wardrobe, not on the cushion
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const c = cv.getContext('2d');
@@ -661,9 +821,10 @@ async function boot() {
   fit();
   const fontReady = document.fonts?.load ? Promise.race([document.fonts.load('900 40px Nunito'), new Promise((r) => setTimeout(r, 1200))]) : null;
   let state = null;
-  try { state = await get('/api/state'); } catch (e) { console.error(e); }
+  try { state = await get(`/api/state?tz=${encodeURIComponent(tz())}`); } catch (e) { console.error(e); }
   setLang(state?.settings || { lang: 'en' });
   M.role = state?.role || 'her';
+  outfit = state?.outfit || {};
   await fontReady;
 
   // the real toy if there is one (the heart loader stays up while it downloads),
@@ -686,14 +847,14 @@ async function boot() {
     else if (m.kind === 'sad') { say(pick('sad'), 3500); sfx.sad(); }
     else if (m.kind === 'mad') { say(pick('mad'), 3500); }
     else if (m.kind === 'pouty') { say(pick('pouty'), 3200); }
-    else { say(pick('greet')); wave(2.2); A.earWiggle = 0.5; }
+    else { say(pick({ morning: 'greetMorning', night: 'greetNight' }[part] || 'greet')); wave(2.2); A.earWiggle = 0.5; }
   }, 900);
 
   initUI(teddy, state || {});
 }
 if (location.hash === '#debug') {
   window.__fg = {
-    A, M, U, pointers, renderer, tick, fx, get bear() { return bear; }, get quality() { return quality; },
+    A, M, U, pointers, renderer, tick, fx, teddy, fallAsleep, setTime(p) { forcedPart = p; daylight(); }, get bear() { return bear; }, get quality() { return quality; },
     spot: (name) => toScreen(bearPoint({ head: [0.12, 1.45, 0.35], belly: [0, 0.42, 0.42], chest: [0, 0.62, 0.42] }[name])),
   };
 }

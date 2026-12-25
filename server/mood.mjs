@@ -63,7 +63,7 @@ export function createMood(db, notify) {
       if (now - (s.lastVisitEvent || 0) > 15 * 60e3) {
         db.event('visit');
         s.lastVisitEvent = now;
-        if (awayH >= st.sadAfterH && notify) notify.back(st, awayH, s.grievance?.kind || 'happy').catch(() => {});
+        if (awayH >= st.sadAfterH) notify?.back(awayH, s.grievance?.kind || 'happy');
       }
       save(s);
       return view(s, { first, awayH: Math.round(awayH * 10) / 10 });
@@ -90,11 +90,12 @@ export function createMood(db, notify) {
             forgiven = s.grievance.kind;
             s.grievance = null;
             db.event('forgiven');
-            if (notify) notify.forgiven(db.getSettings(), forgiven).catch(() => {});
+            notify?.forgiven(forgiven);
           }
         }
       }
       save(s);
+      if (longHugs && !forgiven) notify?.hugged();
       return view(s, { forgiven });
     },
 

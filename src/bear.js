@@ -209,8 +209,14 @@ export function buildProceduralBear(detail = 1, lite = false) {
   geo.computeBoundingSphere();
   const mesh = new THREE.Mesh(geo, plushMaterial({ vertexColors: true }, { lite }));
   mesh.name = 'teddy';
+  // his head bends in the shader; this pivot makes the same move for things he wears
+  const pivot = new THREE.Group();
+  pivot.rotation.order = 'YXZ';
+  pivot.position.set(0, 0.95, 0);
+  mesh.add(pivot);
   return {
-    mesh, root: mesh, rig: null, face: null, colliders: null,
+    mesh, root: mesh, rig: null, face: null, colliders: null, pivot,
+    anchors: { head: { node: pivot, inv: new THREE.Matrix4().makeTranslation(0, -0.95, 0) }, body: { node: mesh, inv: new THREE.Matrix4() } },
     cfg: {
       neck: [0, 0.95, 0], eyeY: 1.37, pivL: [0.4, 0.9, 0.05], pivR: [-0.4, 0.9, 0.05], hasArms: true, hasEyes: true, shaderRig: true,
       headTop: [0, 1.78, 0], chest: [0, 0.7, 0.42], eyes: [[0.155, 1.37, 0.45], [-0.155, 1.37, 0.45]], height: 1.8,
@@ -252,7 +258,10 @@ export async function loadModelBear(info, { low = false } = {}) {
     eyes: (info.eyes || []).map((e) => e.c), height: box.max.y,
     pivL: [0, 0, 0], pivR: [0, 0, 0],
   };
-  return { mesh: skinned, root, bones, info, cfg, box };
+  // rest pose: model space -> bone space, so hats can be modelled around the whole teddy and hung on a bone
+  root.updateMatrixWorld(true);
+  const anchor = (b) => ({ node: b || root, inv: (b || root).matrixWorld.clone().invert().multiply(root.matrixWorld) });
+  return { mesh: skinned, root, bones, info, cfg, box, anchors: { head: anchor(bones.head), body: anchor(bones.spine) } };
 }
 
 // gltf-transform stores skinned positions in a packed integer space and folds the unpacking into the

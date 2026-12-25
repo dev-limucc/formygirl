@@ -1,6 +1,6 @@
 {
   "name": "formygirl",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "A tiny pink website with a 3D teddy she can hug, pet and tickle — plus little letters and gifts between two people.",
   "license": "MIT",
@@ -8,7 +8,8 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs && node --env-file-if-exists=.env server/server.mjs",
-    "start": "node server/server.mjs"
+    "start": "node server/server.mjs",
+    "test": "node --test --disable-warning=ExperimentalWarning test/*.test.mjs"
   },
   "engines": {
     "node": ">=22.5"

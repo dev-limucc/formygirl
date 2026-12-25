@@ -90,6 +90,13 @@ export class Face {
         open(() => { g.beginPath(); g.moveTo(108, 122); g.quadraticCurveTo(X, 140, 404, 122); g.quadraticCurveTo(X, 372, 108, 122); g.closePath(); }, [X, 232, 74, 42]);
         break;
       case 'o': line(142); open(() => { g.beginPath(); g.ellipse(X, 196, 30, 36, 0, 0, Math.PI * 2); }); break;
+      case 'talk1': case 'talk2': case 'talk3': { // saying his voice note
+        const o = { talk1: 16, talk2: 32, talk3: 50 }[kind];
+        line(130); open(() => { g.beginPath(); g.ellipse(X, 150 + o, 62 - o * 0.35, o, 0, 0, Math.PI * 2); }, [X, 166 + o * 1.5, 40, o * 0.6]);
+        break;
+      }
+      case 'sleep': line(164); open(() => { g.beginPath(); g.ellipse(X, 190, 19, 21, 0, 0, Math.PI * 2); }); break;
+      case 'yawn': line(112); open(() => { g.beginPath(); g.ellipse(X, 200, 58, 76, 0, 0, Math.PI * 2); }, [X, 254, 42, 30]); break;
       case 'pout': line(160); curve(204, 214, X, 182, 308, 214); break;
       case 'frown': line(172); curve(108, 252, X, 136, 404, 252); break;
       case 'hmph': line(170); g.beginPath(); g.moveTo(150, 216); g.bezierCurveTo(200, 190, 228, 242, X, 212); g.bezierCurveTo(284, 186, 312, 240, 362, 216); g.stroke(); break;
@@ -98,7 +105,7 @@ export class Face {
     this.tex.needsUpdate = true;
   }
 
-  // s: { squint 0..1, wide 0..1, brows: ''|'sad'|'mad', droop }
+  // s: { squint 0..1, wide 0..1, brows: ''|'sad'|'mad', droop, sleep }
   update(t, dt, s) {
     const k = 1 - Math.exp(-14 * dt);
     this.squint += ((s.squint || 0) - this.squint) * k;
@@ -112,7 +119,12 @@ export class Face {
       e.glint.visible = !happy && blink > 0.5;
       e.bead.scale.set(e.r * w, e.r * 1.05 * w * blink * droop, e.r * 0.55);
       e.arc.visible = happy;
-      if (happy) e.arc.scale.setScalar(e.r * 0.8 * Math.min(1, (this.squint - 0.5) * 4 + 0.6));
+      if (happy) {
+        e.arc.scale.setScalar(e.r * 0.8 * Math.min(1, (this.squint - 0.5) * 4 + 0.6));
+        // ^^ when happy, ‿‿ when asleep
+        e.arc.rotation.z = s.sleep ? Math.PI : 0;
+        e.arc.position.y = e.r * (s.sleep ? 0.25 : -0.3);
+      }
       e.brow.visible = !!s.brows;
       if (s.brows) e.brow.rotation.z = Math.PI / 2 + (s.brows === 'sad' ? -0.38 : 0.42) * e.side;
     }
